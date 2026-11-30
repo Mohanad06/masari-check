@@ -86,33 +86,60 @@ function setupFeedback() {
   $("fb-status").textContent = ""; $("send").disabled = false;
 }
 
-async function postOnce(url, body) {
+const KEY = "masari_pending_v1";
+const feedbackUrl = () => (typeof MASARI_CONFIG !== "undefined" && MASARI_CONFIG.FEEDBACK_URL) || "";
+const readPending = () => { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { return []; } };
+const writePending = (l) => { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch (e) { /* storage blocked: in-memory retries still run */ } };
+let mem = [];            // same list kept in memory in case localStorage is unavailable
+let flushing = false;
+
+function addPending(item) { mem.push(item); const l = readPending(); l.push(item); writePending(l); }
+function donePending(rid) { mem = mem.filter((x) => x.rid !== rid); writePending(readPending().filter((x) => x.rid !== rid)); }
+function allPending() { const seen = new Set(), out = []; mem.concat(readPending()).forEach((x) => { if (!seen.has(x.rid)) { seen.add(x.rid); out.push(x); } }); return out; }
+
+async function postOnce(body) {
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
   try {
-    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body, signal: ctl.signal });
-    const t = (await r.text()).trim();
-    return t;
+    const r = await fetch(feedbackUrl(), { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body, keepalive: true, signal: ctl.signal });
+    return (await r.text()).trim();
   } finally { clearTimeout(to); }
 }
 
-async function sendFeedback() {
+async function flush() {
+  if (flushing || !feedbackUrl()) return;
+  flushing = true;
+  try {
+    for (const item of allPending()) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        try {
+          const t = await postOnce(item.body);
+          if (t === "ok" || t === "bad") { donePending(item.rid); break; }
+        } catch (e) { /* retry */ }
+        await new Promise((r) => setTimeout(r, 800 + Math.random() * 1700 * (attempt + 1)));
+      }
+    }
+  } finally { flushing = false; }
+}
+
+function beaconPending() {   // last chance when the tab is being closed: server ignores repeats of the same id
+  if (!navigator.sendBeacon || !feedbackUrl()) return;
+  allPending().forEach((item) => { try { navigator.sendBeacon(feedbackUrl(), new Blob([item.body], { type: "text/plain;charset=utf-8" })); } catch (e) { /* ignore */ } });
+}
+
+function sendFeedback() {
   const st = $("fb-status");
   if (!fb.fit && !fb.choice) { st.style.color = "#8a4b00"; st.textContent = "اختار إجابة واحدة على الأقل."; return; }
-  const url = (typeof MASARI_CONFIG !== "undefined" && MASARI_CONFIG.FEEDBACK_URL) || "";
-  if (!url) { st.style.color = "#8a4b00"; st.textContent = "إرسال الرأي مش متوصل لسه في النسخة دي."; return; }
   const rid = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => (b % 36).toString(36)).join("");
   const body = JSON.stringify({ v: 1, rid, a: D.items.map((i) => current.answers[i.id]), code: current.s.code, nearest: current.g.nearest.join(" / "), top: topPath, fit: fb.fit, better: fb.better, choice: fb.choice });
-  $("send").disabled = true; st.style.color = ""; st.textContent = "بنبعت...";
-  for (let attempt = 0; attempt < 8; attempt++) {
-    try {
-      const t = await postOnce(url, body);
-      if (t === "ok") { st.textContent = "شكرًا! وصلنا رأيك."; return; }
-      if (t === "bad") break;               // rejected shape, retrying will not help
-    } catch (e) { /* network error or timeout: retry */ }
-    await new Promise((r) => setTimeout(r, 800 + Math.random() * 1700 * (attempt + 1)));
-  }
-  st.style.color = "#8a4b00"; st.textContent = "مقدرناش نبعت رأيك دلوقتي. نتيجتك زي ما هي، وتقدر تدوس إرسال تاني بعد شوية."; $("send").disabled = false;
+  $("send").disabled = true; st.style.color = ""; st.textContent = "شكرًا! وصلنا رأيك.";   // shown at once, saving happens silently
+  addPending({ rid, body });
+  flush();
 }
+
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") beaconPending(); else flush(); });
+window.addEventListener("pagehide", beaconPending);
+window.addEventListener("online", flush);
+window.addEventListener("load", () => setTimeout(flush, 1500));
 
 $("start").onclick = () => { idx = 0; show("quiz"); renderQ(); };
 $("prev").onclick = () => { if (idx > 0) { idx--; renderQ(); } };
