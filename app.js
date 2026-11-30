@@ -38,7 +38,7 @@ function row(name, pct, cls, extra) {
   const r = el("div", "row " + (cls || ""));
   const t = el("div", "t"); const b = el("b", "", name);
   if (extra) b.append(el("em", "delta", extra));
-  t.append(b, el("span", "", pct + "%"));
+  if (!/nopct/.test(cls || "")) t.append(b, el("span", "", pct + "%")); else t.append(b);
   const tr = el("div", "track"); const i = el("i"); i.style.width = pct + "%"; tr.append(i);
   r.append(t, tr); return r;
 }
@@ -56,20 +56,12 @@ function finish() {
 function render() {
   const { s, g } = current;
   const head = $("r-head"); head.replaceChildren();
-  head.append(el("p", "", "كود اهتماماتك"), el("div", "big", s.code));
-  const top = g.close ? "أقرب مساراتك (متقاربين): " + g.nearest.join(" / ") : "أقرب مسار حسب نظرية Holland: " + g.nearest[0];
-  head.append(el("p", "", top));
-  const ri = $("r-interests"); ri.replaceChildren();
-  s.ranking.forEach((t, k) => {
-    let d = "";
-    if (previous && previous.s.percent[t] !== s.percent[t]) { const x = s.percent[t] - previous.s.percent[t]; d = `(${x > 0 ? "+" : ""}${x} عن قبل)`; }
-    ri.append(row(typeAr(t), s.percent[t], k === 0 ? "" : "", d));
-  });
+  const names = g.close ? g.nearest : [g.nearest[0]];
+  head.append(el("p", "", names.length > 1 ? "المسارات المقترحة ليك (متقاربين):" : "المسار المقترح ليك:"), el("div", "big", names.join(" / ")));
   const rp = $("r-paths"); rp.replaceChildren();
   Object.entries(g.scores).sort((a, b) => b[1] - a[1]).forEach(([n, v], k) => {
-    rp.append(row(n, Math.round(v * 100), k === 0 ? "first" : ""));
+    rp.append(row(n, Math.round(v * 100), (k === 0 ? "first " : "") + "nopct"));
   });
-  $("r-note").textContent = "النسبة دي درجة تطابق بين أعلى ٣ اهتمامات عندك وأكواد تخصصات كل مسار في جدول Holland الأمريكي، مش احتمال نجاح، والنسب مش بتجمع ١٠٠٪. ده اقتراح من نظرية عامة، مش قاعدة رسمية ولا متحقق منها في مصر. الاستبيان قصير (٣ أسئلة لكل نوع) والفرق الصغير بين مسارين ملوش معنى. القرار ليك ولأهلك ومرشدك. الأسئلة ترجمة من عندنا ولسه متخصص ما راجعهاش." + (s.tie_broken_by_fixed_order ? " فيه تعادل في بعض الدرجات والترتيب بينهم بالترتيب الثابت R I A S E C." : "");
 }
 
 function pills(id, opts, key, onpick) {

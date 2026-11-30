@@ -48,3 +48,6 @@ footer{max-width:42rem;margin:0 auto;padding:0 16px 28px;color:#66708f;font-size
 a{color:var(--accent)}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.fine{font-size:.82rem;color:#6b7391;margin:.6rem 0 0}
+.big{font-size:1.5rem;font-weight:800;letter-spacing:0;margin:.3rem 0}
