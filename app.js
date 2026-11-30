@@ -86,17 +86,32 @@ function setupFeedback() {
   $("fb-status").textContent = ""; $("send").disabled = false;
 }
 
+async function postOnce(url, body) {
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body, signal: ctl.signal });
+    const t = (await r.text()).trim();
+    return t;
+  } finally { clearTimeout(to); }
+}
+
 async function sendFeedback() {
   const st = $("fb-status");
   if (!fb.fit && !fb.choice) { st.style.color = "#8a4b00"; st.textContent = "اختار إجابة واحدة على الأقل."; return; }
   const url = (typeof MASARI_CONFIG !== "undefined" && MASARI_CONFIG.FEEDBACK_URL) || "";
   if (!url) { st.style.color = "#8a4b00"; st.textContent = "إرسال الرأي مش متوصل لسه في النسخة دي."; return; }
-  const body = JSON.stringify({ v: 1, a: D.items.map((i) => current.answers[i.id]), code: current.s.code, nearest: current.g.nearest.join(" / "), top: topPath, fit: fb.fit, better: fb.better, choice: fb.choice });
-  $("send").disabled = true;
-  try {
-    await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body });
-    st.style.color = ""; st.textContent = "شكرًا! وصلنا رأيك.";
-  } catch (e) { st.style.color = "#8a4b00"; st.textContent = "حصلت مشكلة في الإرسال، جرب تاني بعد شوية."; $("send").disabled = false; }
+  const rid = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => (b % 36).toString(36)).join("");
+  const body = JSON.stringify({ v: 1, rid, a: D.items.map((i) => current.answers[i.id]), code: current.s.code, nearest: current.g.nearest.join(" / "), top: topPath, fit: fb.fit, better: fb.better, choice: fb.choice });
+  $("send").disabled = true; st.style.color = ""; st.textContent = "بنبعت...";
+  for (let attempt = 0; attempt < 8; attempt++) {
+    try {
+      const t = await postOnce(url, body);
+      if (t === "ok") { st.textContent = "شكرًا! وصلنا رأيك."; return; }
+      if (t === "bad") break;               // rejected shape, retrying will not help
+    } catch (e) { /* network error or timeout: retry */ }
+    await new Promise((r) => setTimeout(r, 800 + Math.random() * 1700 * (attempt + 1)));
+  }
+  st.style.color = "#8a4b00"; st.textContent = "مقدرناش نبعت رأيك دلوقتي. نتيجتك زي ما هي، وتقدر تدوس إرسال تاني بعد شوية."; $("send").disabled = false;
 }
 
 $("start").onclick = () => { idx = 0; show("quiz"); renderQ(); };
